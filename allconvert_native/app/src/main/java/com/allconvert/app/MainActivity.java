@@ -198,25 +198,55 @@ public class MainActivity extends Activity {
             }
             @Override public void onAdFailedToLoad(LoadAdError error){
                 bannerLoaded=false;
+                android.util.Log.e("AllConvertAds","Banner failed: code="+error.getCode()+", domain="+error.getDomain()+", message="+error.getMessage());
                 bannerContainer.removeAllViews();
                 bannerContainer.getLayoutParams().height=0;
                 bannerContainer.requestLayout();
                 bannerContainer.setVisibility(View.GONE);
+                adHandler.postDelayed(()->{if(!isFinishing()&&!isDestroyed())showBanner();},30000L);
             }
         });
         adView.loadAd(new AdRequest.Builder().build());
     }
 
-    private void loadInterstitial(){InterstitialAd.load(this,INTERSTITIAL_ID,new AdRequest.Builder().build(),new InterstitialAdLoadCallback(){
-        @Override public void onAdLoaded(InterstitialAd ad){interstitialAd=ad;ad.setFullScreenContentCallback(new com.google.android.gms.ads.FullScreenContentCallback(){@Override public void onAdDismissedFullScreenContent(){interstitialAd=null;loadInterstitial();}});}
-        @Override public void onAdFailedToLoad(LoadAdError e){interstitialAd=null;}
-    });}
+    private void loadInterstitial(){
+        if(interstitialLoading||interstitialAd!=null||isFinishing()||isDestroyed())return;
+        interstitialLoading=true;
+        InterstitialAd.load(this,INTERSTITIAL_ID,new AdRequest.Builder().build(),new InterstitialAdLoadCallback(){
+            @Override public void onAdLoaded(InterstitialAd ad){
+                interstitialLoading=false;interstitialAd=ad;
+                android.util.Log.d("AllConvertAds","Interstitial loaded");
+                ad.setFullScreenContentCallback(new com.google.android.gms.ads.FullScreenContentCallback(){
+                    @Override public void onAdDismissedFullScreenContent(){interstitialAd=null;loadInterstitial();}
+                    @Override public void onAdFailedToShowFullScreenContent(com.google.android.gms.ads.AdError e){android.util.Log.e("AllConvertAds","Interstitial show failed: "+e.getMessage());interstitialAd=null;loadInterstitial();}
+                });
+            }
+            @Override public void onAdFailedToLoad(LoadAdError e){
+                interstitialLoading=false;interstitialAd=null;
+                android.util.Log.e("AllConvertAds","Interstitial failed: code="+e.getCode()+", domain="+e.getDomain()+", message="+e.getMessage());
+                adHandler.postDelayed(()->loadInterstitial(),30000L);
+            }
+        });
+    }
     private void showInterstitialIfReady(){long now=System.currentTimeMillis();if(now-lastInterstitialShown<180000L)return;if(skipNextInterstitial){skipNextInterstitial=false;webView.evaluateJavascript("window.__allConvertRewardedUsed&&window.__allConvertRewardedUsed()",null);loadInterstitial();return;}if(interstitialAd!=null && !appOpenShowing){lastInterstitialShown=now;interstitialAd.show(this);}else loadInterstitial();}
 
-    private void loadRewarded(){RewardedAd.load(this,REWARDED_ID,new AdRequest.Builder().build(),new RewardedAdLoadCallback(){
-        @Override public void onAdLoaded(RewardedAd ad){rewardedAd=ad;runOnUiThread(()->{if(rewardButton!=null)rewardButton.setVisibility(View.VISIBLE);});}
-        @Override public void onAdFailedToLoad(LoadAdError e){rewardedAd=null;runOnUiThread(()->{if(rewardButton!=null)rewardButton.setVisibility(View.GONE);});}
-    });}
+    private void loadRewarded(){
+        if(rewardedLoading||rewardedAd!=null||isFinishing()||isDestroyed())return;
+        rewardedLoading=true;
+        RewardedAd.load(this,REWARDED_ID,new AdRequest.Builder().build(),new RewardedAdLoadCallback(){
+            @Override public void onAdLoaded(RewardedAd ad){
+                rewardedLoading=false;rewardedAd=ad;
+                android.util.Log.d("AllConvertAds","Rewarded loaded");
+                runOnUiThread(()->{if(rewardButton!=null)rewardButton.setVisibility(View.VISIBLE);});
+            }
+            @Override public void onAdFailedToLoad(LoadAdError e){
+                rewardedLoading=false;rewardedAd=null;
+                android.util.Log.e("AllConvertAds","Rewarded failed: code="+e.getCode()+", domain="+e.getDomain()+", message="+e.getMessage());
+                runOnUiThread(()->{if(rewardButton!=null)rewardButton.setVisibility(View.GONE);});
+                adHandler.postDelayed(()->loadRewarded(),30000L);
+            }
+        });
+    }
     private void showRewardedIfReady(){
         if(rewardedAd==null){loadRewarded();Toast.makeText(this,"Rewarded ad belum tersedia.",Toast.LENGTH_SHORT).show();return;}
         RewardedAd ad=rewardedAd; rewardedAd=null; if(rewardButton!=null)rewardButton.setVisibility(View.GONE);
@@ -225,8 +255,18 @@ public class MainActivity extends Activity {
     }
 
     private void loadNative(){
-        AdLoader loader=new AdLoader.Builder(this,NATIVE_ID).forNativeAd(ad->{if(nativeAd!=null)nativeAd.destroy();nativeAd=ad;renderNative(ad);})
-            .withNativeAdOptions(new NativeAdOptions.Builder().build()).withAdListener(new AdListener(){}).build();
+        if(nativeLoading||nativeAd!=null||isFinishing()||isDestroyed())return;
+        nativeLoading=true;
+        AdLoader loader=new AdLoader.Builder(this,NATIVE_ID)
+            .forNativeAd(ad->{nativeLoading=false;if(nativeAd!=null)nativeAd.destroy();nativeAd=ad;android.util.Log.d("AllConvertAds","Native loaded");renderNative(ad);})
+            .withNativeAdOptions(new NativeAdOptions.Builder().build())
+            .withAdListener(new AdListener(){
+                @Override public void onAdFailedToLoad(LoadAdError e){
+                    nativeLoading=false;
+                    android.util.Log.e("AllConvertAds","Native failed: code="+e.getCode()+", domain="+e.getDomain()+", message="+e.getMessage());
+                    adHandler.postDelayed(()->loadNative(),30000L);
+                }
+            }).build();
         loader.loadAd(new AdRequest.Builder().build());
     }
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
@@ -266,17 +306,24 @@ public class MainActivity extends Activity {
         nativeContainer.addView(wrap); nativeContainer.setVisibility(View.VISIBLE);
     }
     private void showAppOpenIfReady(){
-        if(appOpenShowing || System.currentTimeMillis()-lastAppOpenShown<180000L)return;
+        if(appOpenShowing||appOpenLoading||isFinishing()||isDestroyed()||System.currentTimeMillis()-lastAppOpenShown<180000L)return;
+        appOpenLoading=true;
         com.google.android.gms.ads.appopen.AppOpenAd.load(this,APP_OPEN_ID,new AdRequest.Builder().build(),new com.google.android.gms.ads.appopen.AppOpenAd.AppOpenAdLoadCallback(){
             @Override public void onAdLoaded(com.google.android.gms.ads.appopen.AppOpenAd ad){
-                if(System.currentTimeMillis()-lastAppOpenShown<180000L)return;
+                appOpenLoading=false;
+                if(isFinishing()||isDestroyed()||System.currentTimeMillis()-lastAppOpenShown<180000L)return;
                 appOpenShowing=true;
                 if(bannerContainer!=null)bannerContainer.setVisibility(View.GONE);
                 ad.setFullScreenContentCallback(new com.google.android.gms.ads.FullScreenContentCallback(){
-                    @Override public void onAdDismissedFullScreenContent(){lastAppOpenShown=System.currentTimeMillis();appOpenShowing=false;if(bannerContainer!=null && bannerLoaded)bannerContainer.setVisibility(View.VISIBLE);}
-                    @Override public void onAdFailedToShowFullScreenContent(com.google.android.gms.ads.AdError e){appOpenShowing=false;if(bannerContainer!=null && bannerLoaded)bannerContainer.setVisibility(View.VISIBLE);}
+                    @Override public void onAdDismissedFullScreenContent(){lastAppOpenShown=System.currentTimeMillis();appOpenShowing=false;if(bannerContainer!=null&&bannerLoaded)bannerContainer.setVisibility(View.VISIBLE);}
+                    @Override public void onAdFailedToShowFullScreenContent(com.google.android.gms.ads.AdError e){android.util.Log.e("AllConvertAds","App Open show failed: "+e.getMessage());appOpenShowing=false;if(bannerContainer!=null&&bannerLoaded)bannerContainer.setVisibility(View.VISIBLE);}
                 });
                 ad.show(MainActivity.this);
+            }
+            @Override public void onAdFailedToLoad(LoadAdError e){
+                appOpenLoading=false;
+                android.util.Log.e("AllConvertAds","App Open failed: code="+e.getCode()+", domain="+e.getDomain()+", message="+e.getMessage());
+                adHandler.postDelayed(()->showAppOpenIfReady(),30000L);
             }
         });
     }
@@ -288,5 +335,5 @@ public class MainActivity extends Activity {
     }
     @Override protected void onStart(){super.onStart(); if(firstSession){firstSession=false;return;} new android.os.Handler().postDelayed(()->showAppOpenIfReady(),800);}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);handleIncoming(i);}
-    @Override protected void onDestroy(){if(filePathCallback!=null){filePathCallback.onReceiveValue(null);filePathCallback=null;}if(adView!=null)adView.destroy();if(nativeAd!=null)nativeAd.destroy();if(webView!=null)webView.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){adHandler.removeCallbacksAndMessages(null);if(filePathCallback!=null){filePathCallback.onReceiveValue(null);filePathCallback=null;}if(adView!=null)adView.destroy();if(nativeAd!=null)nativeAd.destroy();if(webView!=null)webView.destroy();super.onDestroy();}
 }

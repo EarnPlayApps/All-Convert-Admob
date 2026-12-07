@@ -58,6 +58,8 @@ public class MainActivity extends Activity {
 
     private WebView webView; private AdView adView; private NativeAd nativeAd; private android.widget.FrameLayout bannerContainer; private FrameLayout nativeContainer; private Button rewardButton; private boolean bannerLoaded=false;
     private ValueCallback<Uri[]> filePathCallback; private byte[] pendingBytes;
+    private final android.os.Handler adHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean interstitialLoading=false, rewardedLoading=false, nativeLoading=false, appOpenLoading=false;
     private InterstitialAd interstitialAd; private RewardedAd rewardedAd;
     private int conversionCount=0; private long lastInterstitialShown=0L; private long lastAppOpenShown=0L; private boolean firstSession=true; private boolean appOpenShowing=false; private boolean skipNextInterstitial=false;
 

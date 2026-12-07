@@ -6,7 +6,7 @@ on:
     branches: [ main ]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -99,6 +99,19 @@ jobs:
           path: allconvert_native/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish direct APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          apk="allconvert_native/app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk"
+          if gh release view allconvert-latest >/dev/null 2>&1; then
+            gh release upload allconvert-latest "$apk" --clobber
+          else
+            gh release create allconvert-latest "$apk" --title "All Convert latest" --notes "Direct APK download for All Convert by EarnPlayApps."
+          fi
 
 # Native file actions repaired on 2026-10-12
 # CI retrigger: 2026-10-13
